@@ -49,10 +49,12 @@
             android:layout_centerHorizontal="true"
             android:layout_above="@+id/bottom_area_layout"/>
 
-        <include layout="@layout/include_reviewer_answer_buttons"
-            tools:layout_width="match_parent"
-            tools:layout_height="wrap_content"
-            tools:layout_alignParentBottom="true"/>
+                <include
+            layout="@layout/include_reviewer_answer_buttons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_marginBottom="24dp"/>
     </RelativeLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
 <!-- Left navigation drawer -->
