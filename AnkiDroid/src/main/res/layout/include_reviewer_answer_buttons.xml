@@ -67,8 +67,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:gravity="top|center_horizontal"
-                android:paddingTop="4dp"
+                android:layout_gravity="center"
                 android:theme="@style/AgainButton"
                 >
 
@@ -93,8 +92,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:gravity="top|center_horizontal"
-                android:paddingTop="4dp"
+                android:layout_gravity="center"
                 android:theme="@style/HardButton"
                 >
 
@@ -119,8 +117,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:gravity="top|center_horizontal"
-                android:paddingTop="4dp"
+                android:layout_gravity="center"
                 android:theme="@style/GoodButton"
                 >
 
@@ -144,8 +141,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:gravity="top|center_horizontal"
-                android:paddingTop="4dp"
+                android:layout_gravity="center"
                 android:theme="@style/EasyButton"
                 >
 
@@ -174,8 +170,7 @@
             <com.ichi2.ui.FixedTextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="14dp"
+                android:layout_gravity="center"
                 android:textColor="?attr/showAnswerTextColor"
                 android:text="@string/show_answer"
                 style="@style/FooterButton" />
