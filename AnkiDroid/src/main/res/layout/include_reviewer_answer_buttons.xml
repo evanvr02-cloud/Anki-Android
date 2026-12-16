@@ -44,10 +44,11 @@
             android:gravity="center"/>
     </LinearLayout>
 
+    <!-- Tinggi area tombol: ubah 96dp untuk memperpendek atau memperpanjang -->
     <FrameLayout
         android:id="@+id/answer_options_layout"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="96dp">
 
         <LinearLayout
             android:id="@+id/ease_buttons"
@@ -63,9 +64,11 @@
                 android:id="@+id/flashcard_layout_ease1"
                 android:nextFocusRight="@id/flashcard_layout_ease2"
                 android:layout_width="0dip"
-                android:layout_height="?minTouchTargetSize"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
+                android:gravity="top|center_horizontal"
+                android:paddingTop="4dp"
                 android:theme="@style/AgainButton"
                 >
 
@@ -87,9 +90,11 @@
                 android:nextFocusRight="@id/flashcard_layout_ease3"
                 android:nextFocusLeft="@id/flashcard_layout_ease1"
                 android:layout_width="0dip"
-                android:layout_height="?minTouchTargetSize"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
+                android:gravity="top|center_horizontal"
+                android:paddingTop="4dp"
                 android:theme="@style/HardButton"
                 >
 
@@ -111,9 +116,11 @@
                 android:nextFocusRight="@id/flashcard_layout_ease4"
                 android:nextFocusLeft="@id/flashcard_layout_ease2"
                 android:layout_width="0dip"
-                android:layout_height="?minTouchTargetSize"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
+                android:gravity="top|center_horizontal"
+                android:paddingTop="4dp"
                 android:theme="@style/GoodButton"
                 >
 
@@ -134,9 +141,11 @@
                 android:id="@+id/flashcard_layout_ease4"
                 android:nextFocusLeft="@id/flashcard_layout_ease3"
                 android:layout_width="0dip"
-                android:layout_height="?minTouchTargetSize"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:orientation="vertical"
+                android:gravity="top|center_horizontal"
+                android:paddingTop="4dp"
                 android:theme="@style/EasyButton"
                 >
 
@@ -155,7 +164,7 @@
         <FrameLayout
             android:id="@+id/flashcard_layout_flip"
             android:layout_width="match_parent"
-            android:layout_height="?minTouchTargetSize"
+            android:layout_height="match_parent"
             android:orientation="vertical"
             android:focusable="true"
             android:background="?attr/answerButtonRef"
@@ -165,7 +174,8 @@
             <com.ichi2.ui.FixedTextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="14dp"
                 android:textColor="?attr/showAnswerTextColor"
                 android:text="@string/show_answer"
                 style="@style/FooterButton" />
