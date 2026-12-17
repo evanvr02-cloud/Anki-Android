@@ -22,7 +22,7 @@
         app:displayFormat="@string/percentage"/>
     <com.ichi2.preferences.SliderPreference
         android:title="Jarak tombol jawaban dari bawah (dp)"
-        android:key="answerAreaMarginBottom"
+        android:key="@string/answer_area_margin_bottom_key"
         android:defaultValue="242"
         android:valueFrom="0"
         android:valueTo="500"
