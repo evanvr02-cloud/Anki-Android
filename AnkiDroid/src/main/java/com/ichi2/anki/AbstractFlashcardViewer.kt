@@ -191,6 +191,29 @@ abstract class AbstractFlashcardViewer :
     BaseSnackbarBuilderProvider,
     ChangeManager.Subscriber,
     PostRequestHandler {
+    init {
+        lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                    applyAnswerAreaSize()
+                }
+            },
+        )
+    }
+
+    private fun applyAnswerAreaSize() {
+        val prefs = sharedPrefs()
+        val density = resources.displayMetrics.density
+        val marginDp = (prefs.all["answerAreaMarginBottom"] as? Number)?.toInt() ?: 242
+        val heightDp = (prefs.all["answerAreaHeight"] as? Number)?.toInt() ?: 96
+        val area = findViewById<View>(R.id.bottom_area_layout) ?: return
+        (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (marginDp * density).toInt()
+        area.requestLayout()
+        val options = findViewById<View>(R.id.answer_options_layout) ?: return
+        options.layoutParams.height = (heightDp * density).toInt()
+        options.requestLayout()
+    }
+
     private var ttsInitialized = false
     private var replayOnTtsInit = false
 
