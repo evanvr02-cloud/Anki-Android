@@ -274,6 +274,7 @@ abstract class AbstractFlashcardViewer :
     internal var easeButton2: EaseButton? = null
     internal var easeButton3: EaseButton? = null
     internal var easeButton4: EaseButton? = null
+    internal var easeButton1b: EaseButton? = null
     protected var topBarLayout: RelativeLayout? = null
     private var previousAnswerIndicator: PreviousAnswerIndicator? = null
 
@@ -458,6 +459,11 @@ abstract class AbstractFlashcardViewer :
                         R.id.flashcard_layout_ease4 -> {
                             Timber.i("AbstractFlashcardViewer:: Ease_4 pressed")
                             answerCard(Rating.EASY)
+                        }
+
+                        R.id.flashcard_layout_ease1b -> {
+                            Timber.i("AbstractFlashcardViewer:: Ease_1b pressed")
+                            answerCard(Rating.AGAIN)
                         }
 
                         else -> currentEase = null
@@ -951,11 +957,19 @@ abstract class AbstractFlashcardViewer :
                 findViewById(R.id.ease4),
                 findViewById(R.id.nextTime4),
             ).apply { setListeners(easeHandler) }
+        easeButton1b =
+            EaseButton(
+                Rating.AGAIN,
+                findViewById(R.id.flashcard_layout_ease1b),
+                findViewById(R.id.ease1b),
+                findViewById(R.id.nextTime1b),
+            ).apply { setListeners(easeHandler) }
         if (!showNextReviewTime) {
             easeButton1!!.hideNextReviewTime()
             easeButton2!!.hideNextReviewTime()
             easeButton3!!.hideNextReviewTime()
             easeButton4!!.hideNextReviewTime()
+            easeButton1b!!.hideNextReviewTime()
         }
         flipCardLayout = findViewById(R.id.flashcard_layout_flip)
         flipCardLayout?.let { layout ->
@@ -1001,6 +1015,7 @@ abstract class AbstractFlashcardViewer :
             easeButton2!!.setButtonScale(relativeButtonSize)
             easeButton3!!.setButtonScale(relativeButtonSize)
             easeButton4!!.setButtonScale(relativeButtonSize)
+            easeButton1b!!.setButtonScale(relativeButtonSize)
             buttonHeightSet = true
         }
         initialFlipCardHeight = flipCardLayout!!.layoutParams.height
@@ -1158,24 +1173,24 @@ abstract class AbstractFlashcardViewer :
     protected open fun displayAnswerBottomBar() {
         flipCardLayout!!.isClickable = false
         easeButtonsLayout!!.visibility = View.VISIBLE
-        if (largeAnswerButtons) {
-            easeButtonsLayout!!.orientation = LinearLayout.VERTICAL
-            easeButtonsLayout!!.removeAllViewsInLayout()
-            easeButton1!!.detachFromParent()
-            easeButton2!!.detachFromParent()
-            easeButton3!!.detachFromParent()
-            easeButton4!!.detachFromParent()
-            val row1 = LinearLayout(baseContext)
-            row1.orientation = LinearLayout.HORIZONTAL
-            val row2 = LinearLayout(baseContext)
-            row2.orientation = LinearLayout.HORIZONTAL
-            easeButton2!!.addTo(row1)
-            easeButton4!!.addTo(row1)
-            easeButton1!!.addTo(row2)
-            easeButton3!!.addTo(row2)
-            easeButtonsLayout!!.addView(row1)
-            easeButtonsLayout!!.addView(row2)
-        }
+        easeButtonsLayout!!.orientation = LinearLayout.VERTICAL
+        easeButtonsLayout!!.removeAllViewsInLayout()
+        easeButton1!!.detachFromParent()
+        easeButton2!!.detachFromParent()
+        easeButton3!!.detachFromParent()
+        easeButton4!!.detachFromParent()
+        easeButton1b!!.detachFromParent()
+        val row1 = LinearLayout(baseContext)
+        row1.orientation = LinearLayout.HORIZONTAL
+        val row2 = LinearLayout(baseContext)
+        row2.orientation = LinearLayout.HORIZONTAL
+        easeButton1!!.addTo(row1)
+        easeButton2!!.addTo(row1)
+        easeButton3!!.addTo(row1)
+        easeButton4!!.addTo(row1)
+        easeButton1b!!.addTo(row2)
+        easeButtonsLayout!!.addView(row1)
+        easeButtonsLayout!!.addView(row2)
         val after = Runnable { flipCardLayout!!.visibility = View.GONE }
 
         // hide "Show Answer" button
@@ -1215,6 +1230,7 @@ abstract class AbstractFlashcardViewer :
         easeButton2?.hide()
         easeButton3?.hide()
         easeButton4?.hide()
+        easeButton1b?.hide()
     }
 
     /**
@@ -1611,6 +1627,7 @@ abstract class AbstractFlashcardViewer :
         easeButton2?.unblockBasedOnEase(currentEase)
         easeButton3?.unblockBasedOnEase(currentEase)
         easeButton4?.unblockBasedOnEase(currentEase)
+        easeButton1b?.unblockBasedOnEase(currentEase)
         if (typeAnswer?.validForEditText() == true) {
             answerField?.isEnabled = true
         }
