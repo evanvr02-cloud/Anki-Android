@@ -210,13 +210,7 @@ abstract class AbstractFlashcardViewer :
         (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (marginDp * density).toInt()
         area.requestLayout()
         val options = findViewById<View>(R.id.answer_options_layout) ?: return
-        // saat tombol jawaban tampil: 2 baris x 96dp (tetap); selain itu ikut setting
-        options.layoutParams.height =
-            if (easeButtonsLayout?.visibility == View.VISIBLE) {
-                (96 * 2 * density).toInt()
-            } else {
-                (heightDp * density).toInt()
-            }
+        options.layoutParams.height = (heightDp * density).toInt()
         options.requestLayout()
     }
 
@@ -280,8 +274,6 @@ abstract class AbstractFlashcardViewer :
     internal var easeButton2: EaseButton? = null
     internal var easeButton3: EaseButton? = null
     internal var easeButton4: EaseButton? = null
-    internal var easeButton1b: EaseButton? = null
-    private var ease1bView: View? = null
     protected var topBarLayout: RelativeLayout? = null
     private var previousAnswerIndicator: PreviousAnswerIndicator? = null
 
@@ -466,11 +458,6 @@ abstract class AbstractFlashcardViewer :
                         R.id.flashcard_layout_ease4 -> {
                             Timber.i("AbstractFlashcardViewer:: Ease_4 pressed")
                             answerCard(Rating.EASY)
-                        }
-
-                        R.id.flashcard_layout_ease1b -> {
-                            Timber.i("AbstractFlashcardViewer:: Ease_1b pressed")
-                            answerCard(Rating.AGAIN)
                         }
 
                         else -> currentEase = null
@@ -964,20 +951,11 @@ abstract class AbstractFlashcardViewer :
                 findViewById(R.id.ease4),
                 findViewById(R.id.nextTime4),
             ).apply { setListeners(easeHandler) }
-        easeButton1b =
-            EaseButton(
-                Rating.AGAIN,
-                findViewById(R.id.flashcard_layout_ease1b),
-                findViewById(R.id.ease1b),
-                findViewById(R.id.nextTime1b),
-            ).apply { setListeners(easeHandler) }
-        ease1bView = findViewById(R.id.flashcard_layout_ease1b)
         if (!showNextReviewTime) {
             easeButton1!!.hideNextReviewTime()
             easeButton2!!.hideNextReviewTime()
             easeButton3!!.hideNextReviewTime()
             easeButton4!!.hideNextReviewTime()
-            easeButton1b!!.hideNextReviewTime()
         }
         flipCardLayout = findViewById(R.id.flashcard_layout_flip)
         flipCardLayout?.let { layout ->
@@ -1023,7 +1001,6 @@ abstract class AbstractFlashcardViewer :
             easeButton2!!.setButtonScale(relativeButtonSize)
             easeButton3!!.setButtonScale(relativeButtonSize)
             easeButton4!!.setButtonScale(relativeButtonSize)
-            easeButton1b!!.setButtonScale(relativeButtonSize)
             buttonHeightSet = true
         }
         initialFlipCardHeight = flipCardLayout!!.layoutParams.height
@@ -1181,44 +1158,24 @@ abstract class AbstractFlashcardViewer :
     protected open fun displayAnswerBottomBar() {
         flipCardLayout!!.isClickable = false
         easeButtonsLayout!!.visibility = View.VISIBLE
-        easeButtonsLayout!!.orientation = LinearLayout.VERTICAL
-        easeButtonsLayout!!.removeAllViewsInLayout()
-        easeButton1!!.detachFromParent()
-        easeButton2!!.detachFromParent()
-        easeButton3!!.detachFromParent()
-        easeButton4!!.detachFromParent()
-        easeButton1b!!.detachFromParent()
-        val row1 = LinearLayout(baseContext)
-        row1.orientation = LinearLayout.HORIZONTAL
-        val row2 = LinearLayout(baseContext)
-        row2.orientation = LinearLayout.HORIZONTAL
-        // slot kiri baris atas dikosongkan (Again asli tidak ditampilkan)
-        row1.addView(
-            View(baseContext),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
-        )
-        easeButton2!!.addTo(row1)
-        easeButton3!!.addTo(row1)
-        easeButton4!!.addTo(row1)
-        // Again kedua: lebar 1 tombol. Geser kiri/kanan dengan mengubah angka ini (0f = paling kiri, 3f = paling kanan)
-        val spasiKiri = 1.35f
-        row2.addView(
-            View(baseContext),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spasiKiri),
-        )
-        row2.addView(
-            ease1bView,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
-        )
-        row2.addView(
-            View(baseContext),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 3f - spasiKiri),
-        )
-        val tinggiBaris = (96 * resources.displayMetrics.density).toInt()
-        easeButtonsLayout!!.addView(row1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggiBaris))
-        easeButtonsLayout!!.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggiBaris))
-        // dua baris: tinggi area dua kali lipat
-        applyAnswerAreaSize()
+        if (largeAnswerButtons) {
+            easeButtonsLayout!!.orientation = LinearLayout.VERTICAL
+            easeButtonsLayout!!.removeAllViewsInLayout()
+            easeButton1!!.detachFromParent()
+            easeButton2!!.detachFromParent()
+            easeButton3!!.detachFromParent()
+            easeButton4!!.detachFromParent()
+            val row1 = LinearLayout(baseContext)
+            row1.orientation = LinearLayout.HORIZONTAL
+            val row2 = LinearLayout(baseContext)
+            row2.orientation = LinearLayout.HORIZONTAL
+            easeButton2!!.addTo(row1)
+            easeButton4!!.addTo(row1)
+            easeButton1!!.addTo(row2)
+            easeButton3!!.addTo(row2)
+            easeButtonsLayout!!.addView(row1)
+            easeButtonsLayout!!.addView(row2)
+        }
         val after = Runnable { flipCardLayout!!.visibility = View.GONE }
 
         // hide "Show Answer" button
@@ -1258,8 +1215,6 @@ abstract class AbstractFlashcardViewer :
         easeButton2?.hide()
         easeButton3?.hide()
         easeButton4?.hide()
-        easeButton1b?.hide()
-        applyAnswerAreaSize()
     }
 
     /**
@@ -1656,7 +1611,6 @@ abstract class AbstractFlashcardViewer :
         easeButton2?.unblockBasedOnEase(currentEase)
         easeButton3?.unblockBasedOnEase(currentEase)
         easeButton4?.unblockBasedOnEase(currentEase)
-        easeButton1b?.unblockBasedOnEase(currentEase)
         if (typeAnswer?.validForEditText() == true) {
             answerField?.isEnabled = true
         }
