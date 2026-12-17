@@ -29,7 +29,7 @@
         android:stepSize="1" />
     <com.ichi2.preferences.SliderPreference
         android:title="Tinggi tombol jawaban (dp)"
-        android:key="answerAreaHeight"
+        android:key="@string/answer_area_height_key"
         android:defaultValue="96"
         android:valueFrom="48"
         android:valueTo="400"
