@@ -1445,6 +1445,8 @@ open class Reviewer :
         easeButton1!!.setVisibility(View.VISIBLE)
         easeButton1!!.setColor(background[0])
         easeButton4!!.setColor(background[3])
+        easeButton1b!!.setVisibility(View.VISIBLE)
+        easeButton1b!!.setColor(background[0])
         // Ease 2 is "hard"
         easeButton2!!.setup(background[1], textColor[1], CommonString.ease_button_hard)
         easeButton2!!.requestFocus()
@@ -1459,6 +1461,7 @@ open class Reviewer :
             launchCatchingTask {
                 val labels = withCol { sched.describeNextStates(state.states) }
                 easeButton1!!.nextTime = labels[0]
+                easeButton1b!!.nextTime = labels[0]
                 easeButton2!!.nextTime = labels[1]
                 easeButton3!!.nextTime = labels[2]
                 easeButton4!!.nextTime = labels[3]
