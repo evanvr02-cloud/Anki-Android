@@ -155,6 +155,28 @@
                     android:text="@string/ease_button_easy"
                     style="@style/EasyButtonEaseStyle" />
             </LinearLayout>
+                        <LinearLayout
+                style="@style/FooterButton"
+                android:background="?attr/answerButtonRef"
+                android:id="@+id/flashcard_layout_ease1b"
+                android:layout_width="0dip"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:layout_gravity="center"
+                android:theme="@style/AgainButton"
+                >
+
+                <com.ichi2.ui.FixedTextView
+                    android:id="@+id/nextTime1b"
+                    style="@style/AgainButtonTimeStyle"
+                    tools:text="&lt; 10 min" />
+
+                <com.ichi2.ui.FixedTextView
+                    android:id="@+id/ease1b"
+                    android:text="@string/ease_button_again"
+                    style="@style/AgainButtonEaseStyle"/>
+            </LinearLayout>
         </LinearLayout>
 
         <FrameLayout
