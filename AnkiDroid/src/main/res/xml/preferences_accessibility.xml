@@ -21,6 +21,20 @@
         android:stepSize="10"
         app:displayFormat="@string/percentage"/>
     <com.ichi2.preferences.SliderPreference
+        android:title="Jarak tombol jawaban dari bawah (dp)"
+        android:key="answerAreaMarginBottom"
+        android:defaultValue="242"
+        android:valueFrom="0"
+        android:valueTo="500"
+        android:stepSize="1" />
+    <com.ichi2.preferences.SliderPreference
+        android:title="Tinggi tombol jawaban (dp)"
+        android:key="answerAreaHeight"
+        android:defaultValue="96"
+        android:valueFrom="48"
+        android:valueTo="400"
+        android:stepSize="1" />
+    <com.ichi2.preferences.SliderPreference
         android:title="@string/button_size"
         android:key="@string/answer_button_size_preference"
         android:defaultValue="100"
