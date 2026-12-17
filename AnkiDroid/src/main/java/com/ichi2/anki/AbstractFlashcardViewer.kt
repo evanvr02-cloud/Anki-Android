@@ -206,12 +206,44 @@ abstract class AbstractFlashcardViewer :
         val density = resources.displayMetrics.density
         val marginDp = (prefs.all["answerAreaMarginBottom"] as? Number)?.toInt() ?: 242
         val heightDp = (prefs.all["answerAreaHeight"] as? Number)?.toInt() ?: 96
+        val againBelow = prefs.all["answerAgainBelow"] as? Boolean ?: false
+        val againPercent = (prefs.all["answerAgainPosition"] as? Number)?.toInt() ?: 44
+        val rowPx = (heightDp * density).toInt()
         val area = findViewById<View>(R.id.bottom_area_layout) ?: return
-        (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (marginDp * density).toInt()
-        area.requestLayout()
         val options = findViewById<View>(R.id.answer_options_layout) ?: return
-        options.layoutParams.height = (heightDp * density).toInt()
+        val flip = findViewById<View>(R.id.flashcard_layout_flip)
+        val easeButtons =
+            listOf(
+                R.id.flashcard_layout_ease1,
+                R.id.flashcard_layout_ease2,
+                R.id.flashcard_layout_ease3,
+                R.id.flashcard_layout_ease4,
+            ).map { findViewById<View>(it) }
+        val again = easeButtons[0]
+
+        // when "Again" is moved below the row, the area is two rows tall and the row keeps its place
+        val bottomDp = if (againBelow) maxOf(marginDp - heightDp, 0) else marginDp
+        (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (bottomDp * density).toInt()
+        options.layoutParams.height = if (againBelow) rowPx * 2 else rowPx
+        for (button in easeButtons) {
+            button?.layoutParams?.height = if (againBelow) rowPx else ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        (flip?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+            height = if (againBelow) rowPx else ViewGroup.LayoutParams.MATCH_PARENT
+            gravity = android.view.Gravity.TOP
+        }
+        again?.translationY = if (againBelow) rowPx.toFloat() else 0f
+        area.requestLayout()
         options.requestLayout()
+        if (againBelow && again != null) {
+            options.post {
+                val totalWidth = options.width.toFloat()
+                // "Again" normally sits in the first quarter, so its centre is at 12.5% of the width
+                again.translationX = totalWidth * againPercent / 100f - totalWidth * 0.125f
+            }
+        } else {
+            again?.translationX = 0f
+        }
     }
 
     private var ttsInitialized = false
