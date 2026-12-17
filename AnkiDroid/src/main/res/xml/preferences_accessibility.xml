@@ -34,6 +34,17 @@
         android:valueFrom="48"
         android:valueTo="400"
         android:stepSize="1" />
+    <SwitchPreferenceCompat
+        android:key="@string/answer_again_below_key"
+        android:defaultValue="false"
+        android:title="Pindahkan tombol Again ke bawah"/>
+    <com.ichi2.preferences.SliderPreference
+        android:title="Posisi tombol Again (% lebar layar)"
+        android:key="@string/answer_again_position_key"
+        android:defaultValue="44"
+        android:valueFrom="13"
+        android:valueTo="87"
+        android:stepSize="1" />
     <com.ichi2.preferences.SliderPreference
         android:title="@string/button_size"
         android:key="@string/answer_button_size_preference"
