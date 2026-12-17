@@ -210,8 +210,13 @@ abstract class AbstractFlashcardViewer :
         (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (marginDp * density).toInt()
         area.requestLayout()
         val options = findViewById<View>(R.id.answer_options_layout) ?: return
-        val barisTombol = if (easeButtonsLayout?.visibility == View.VISIBLE) 2 else 1
-        options.layoutParams.height = (heightDp * barisTombol * density).toInt()
+        // saat tombol jawaban tampil: 2 baris x 96dp (tetap); selain itu ikut setting
+        options.layoutParams.height =
+            if (easeButtonsLayout?.visibility == View.VISIBLE) {
+                (96 * 2 * density).toInt()
+            } else {
+                (heightDp * density).toInt()
+            }
         options.requestLayout()
     }
 
@@ -1187,7 +1192,11 @@ abstract class AbstractFlashcardViewer :
         row1.orientation = LinearLayout.HORIZONTAL
         val row2 = LinearLayout(baseContext)
         row2.orientation = LinearLayout.HORIZONTAL
-        easeButton1!!.addTo(row1)
+        // slot kiri baris atas dikosongkan (Again asli tidak ditampilkan)
+        row1.addView(
+            View(baseContext),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
+        )
         easeButton2!!.addTo(row1)
         easeButton3!!.addTo(row1)
         easeButton4!!.addTo(row1)
@@ -1205,8 +1214,9 @@ abstract class AbstractFlashcardViewer :
             View(baseContext),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 3f - spasiKiri),
         )
-        easeButtonsLayout!!.addView(row1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        easeButtonsLayout!!.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val tinggiBaris = (96 * resources.displayMetrics.density).toInt()
+        easeButtonsLayout!!.addView(row1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggiBaris))
+        easeButtonsLayout!!.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tinggiBaris))
         // dua baris: tinggi area dua kali lipat
         applyAnswerAreaSize()
         val after = Runnable { flipCardLayout!!.visibility = View.GONE }
