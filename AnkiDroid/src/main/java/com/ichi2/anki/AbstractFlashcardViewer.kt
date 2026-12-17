@@ -227,7 +227,11 @@ abstract class AbstractFlashcardViewer :
         options.layoutParams.height = if (againBelow) rowPx * 2 else rowPx
         for (button in easeButtons) {
             button?.layoutParams?.height = if (againBelow) rowPx else ViewGroup.LayoutParams.MATCH_PARENT
+            // keep the row glued to the top of the area, otherwise it drifts down when the area is two rows tall
+            (button?.layoutParams as? LinearLayout.LayoutParams)?.gravity = android.view.Gravity.TOP
         }
+        (findViewById<View>(R.id.ease_buttons)?.layoutParams as? FrameLayout.LayoutParams)?.gravity =
+            android.view.Gravity.TOP
         (flip?.layoutParams as? FrameLayout.LayoutParams)?.apply {
             height = if (againBelow) rowPx else ViewGroup.LayoutParams.MATCH_PARENT
             gravity = android.view.Gravity.TOP
@@ -1094,6 +1098,8 @@ abstract class AbstractFlashcardViewer :
         whiteboardContainer.layoutParams = whiteboardContainerParams
         cardFrame!!.layoutParams = flashcardContainerParams
         touchLayer!!.layoutParams = touchLayerContainerParams
+        // re-apply our sizes: the code above scales the "Show answer" height by the "Button size" setting
+        applyAnswerAreaSize()
     }
 
     protected open fun createWebView(): WebView {
