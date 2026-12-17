@@ -181,6 +181,8 @@
     <string name="card_zoom_preference">cardZoom</string>
     <string name="image_zoom_preference">imageZoom</string>
     <string name="answer_button_size_preference">answerButtonSize</string>
+    <string name="answer_again_below_key">answerAgainBelow</string>
+    <string name="answer_again_position_key">answerAgainPosition</string>
     <string name="answer_area_margin_bottom_key">answerAreaMarginBottom</string>
     <string name="answer_area_height_key">answerAreaHeight</string>
     <string name="answer_button_size_pref_key">answerBtnSize</string>
