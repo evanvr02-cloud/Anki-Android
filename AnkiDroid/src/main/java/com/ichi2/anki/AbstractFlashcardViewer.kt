@@ -201,6 +201,120 @@ abstract class AbstractFlashcardViewer :
         )
     }
 
+    private var dragOverlay: FrameLayout? = null
+
+    /**
+     * Drag mode: a see-through layer over the whole reviewer lets the person drag the answer buttons anywhere.
+     * The position is saved in the preferences when the finger is lifted.
+     */
+    private fun updateDragMode(enabled: Boolean) {
+        val front = findViewById<ViewGroup>(R.id.front_frame) ?: return
+        val area = findViewById<View>(R.id.bottom_area_layout) ?: return
+        if (!enabled) {
+            dragOverlay?.let { front.removeView(it) }
+            dragOverlay = null
+            area.foreground = null
+            return
+        }
+        if (dragOverlay != null) return
+        val density = resources.displayMetrics.density
+
+        val outline =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke((2 * density).toInt().coerceAtLeast(1), Color.WHITE)
+            }
+        area.foreground = outline
+
+        val overlay = FrameLayout(this)
+        overlay.setBackgroundColor(Color.argb(40, 0, 0, 0))
+        overlay.elevation = 60 * density
+
+        val hint =
+            android.widget.TextView(this).apply {
+                text = "Seret di mana saja untuk memindahkan tombol jawaban"
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.argb(160, 0, 0, 0))
+                setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                gravity = android.view.Gravity.CENTER
+            }
+        overlay.addView(
+            hint,
+            FrameLayout
+                .LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+                ).apply { topMargin = (90 * density).toInt() },
+        )
+        val done =
+            android.widget.Button(this).apply {
+                text = "Selesai"
+                setOnClickListener {
+                    sharedPrefs().edit().putBoolean("answerAreaDragMode", false).apply()
+                    updateDragMode(false)
+                    applyAnswerAreaSize(retry = false)
+                }
+            }
+        overlay.addView(
+            done,
+            FrameLayout
+                .LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
+                ).apply { topMargin = (150 * density).toInt() },
+        )
+
+        var startX = 0f
+        var startY = 0f
+        var startLeft = 0
+        var startBottom = 0
+        overlay.setOnTouchListener { _, event ->
+            val lp = area.layoutParams as? RelativeLayout.LayoutParams ?: return@setOnTouchListener true
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    startLeft = lp.leftMargin
+                    startBottom = lp.bottomMargin
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxLeft = (front.width - area.width).coerceAtLeast(0)
+                    val maxBottom = (front.height - area.height).coerceAtLeast(0)
+                    lp.leftMargin = (startLeft + (event.rawX - startX)).toInt().coerceIn(0, maxLeft)
+                    lp.bottomMargin = (startBottom - (event.rawY - startY)).toInt().coerceIn(0, maxBottom)
+                    area.layoutParams = lp
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> saveDraggedPosition(front, area, lp)
+            }
+            true
+        }
+        front.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dragOverlay = overlay
+    }
+
+    private fun saveDraggedPosition(
+        front: View,
+        area: View,
+        lp: RelativeLayout.LayoutParams,
+    ) {
+        val prefs = sharedPrefs()
+        val density = resources.displayMetrics.density
+        val againBelow = prefs.all["answerAgainBelow"] as? Boolean ?: false
+        val heightDp = (prefs.all["answerAreaHeight"] as? Number)?.toInt() ?: 96
+        val bottomDp = Math.round(lp.bottomMargin / density)
+        // with "Again" below, the margin that is saved is the distance from the bottom to the row, not to "Again"
+        val marginDp = (if (againBelow) bottomDp + heightDp else bottomDp).coerceIn(0, 500)
+        val free = front.width - area.width
+        val percent = if (free > 0) Math.round(lp.leftMargin * 100f / free).coerceIn(0, 100) else 50
+        prefs
+            .edit()
+            .putInt("answerAreaMarginBottom", marginDp)
+            .putInt("answerAreaOffsetX", percent)
+            .apply()
+    }
+
     /**
      * Removes every press feedback from "Show answer" only: the ripple (light spreading from the touch point)
      * and the colour change while it is pressed. The drawables are [mutate]d before being touched, so the ease
@@ -247,6 +361,9 @@ abstract class AbstractFlashcardViewer :
         val heightDp = (prefs.all["answerAreaHeight"] as? Number)?.toInt() ?: 96
         val againBelow = prefs.all["answerAgainBelow"] as? Boolean ?: false
         val againPercent = (prefs.all["answerAgainPosition"] as? Number)?.toInt() ?: 44
+        val widthPercent = ((prefs.all["answerAreaWidth"] as? Number)?.toInt() ?: 100).coerceIn(40, 100)
+        val offsetPercent = ((prefs.all["answerAreaOffsetX"] as? Number)?.toInt() ?: 50).coerceIn(0, 100)
+        val dragMode = prefs.all["answerAreaDragMode"] as? Boolean ?: false
         val rowPx = (heightDp * density).toInt()
         val area = findViewById<View>(R.id.bottom_area_layout) ?: return
         val options = findViewById<View>(R.id.answer_options_layout) ?: return
@@ -264,6 +381,18 @@ abstract class AbstractFlashcardViewer :
         // when "Again" is moved below the row, the area is two rows tall and the row keeps its place
         val bottomDp = if (againBelow) maxOf(marginDp - heightDp, 0) else marginDp
         (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (bottomDp * density).toInt()
+        (area.layoutParams as? RelativeLayout.LayoutParams)?.apply {
+            if (widthPercent >= 100) {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                leftMargin = 0
+            } else {
+                val parentWidth = (area.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                val areaWidth = parentWidth * widthPercent / 100
+                width = areaWidth
+                leftMargin = ((parentWidth - areaWidth) * offsetPercent / 100f).toInt()
+            }
+            rightMargin = 0
+        }
         // Reviewer pads this area by the system bar inset (when and how much depends on the moment), and the
         // padding is part of the height: add it, so the two rows always get their full space
         answerAreaRowPx = rowPx
@@ -321,6 +450,7 @@ abstract class AbstractFlashcardViewer :
         } else {
             again?.translationX = 0f
         }
+        updateDragMode(dragMode)
         if (retry) {
             // the very first pass can be measured before the screen has settled (opening the settings and coming
             // back fixed it), so apply once more shortly after
