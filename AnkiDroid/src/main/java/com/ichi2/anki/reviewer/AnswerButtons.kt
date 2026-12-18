@@ -70,7 +70,7 @@ enum class AnswerButtons {
     companion object {
         fun getBackgroundColors(ctx: AnkiActivity): IntArray {
             // One drawable for every ease: it takes the color from the button theme
-            val attr = if (ctx.animationEnabled()) CommonR.attr.answerButtonRippleRef else CommonR.attr.answerButtonRef
+            val attr = CommonR.attr.answerButtonRef
             val background = getResFromAttr(ctx, attr)
             return IntArray(entries.size) { background }
         }
