@@ -381,17 +381,32 @@ abstract class AbstractFlashcardViewer :
         // when "Again" is moved below the row, the area is two rows tall and the row keeps its place
         val bottomDp = if (againBelow) maxOf(marginDp - heightDp, 0) else marginDp
         (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (bottomDp * density).toInt()
+        val parentWidth = (area.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        // with "Again" below, its empty first slot is dropped: the group is only the three columns Hard, Good, Easy
+        val effectivePercent = if (againBelow) widthPercent * 3 / 4f else widthPercent.toFloat()
+        val groupWidthPx = (parentWidth * effectivePercent / 100f).toInt()
         (area.layoutParams as? RelativeLayout.LayoutParams)?.apply {
-            if (widthPercent >= 100) {
+            if (effectivePercent >= 100f) {
                 width = ViewGroup.LayoutParams.MATCH_PARENT
                 leftMargin = 0
             } else {
-                val parentWidth = (area.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                val areaWidth = parentWidth * widthPercent / 100
-                width = areaWidth
-                leftMargin = ((parentWidth - areaWidth) * offsetPercent / 100f).toInt()
+                width = groupWidthPx
+                leftMargin = ((parentWidth - groupWidthPx) * offsetPercent / 100f).toInt()
             }
             rightMargin = 0
+        }
+        // "Again" keeps the size of one column but takes no room in the row (negative end margin)
+        (again?.layoutParams as? LinearLayout.LayoutParams)?.apply {
+            if (againBelow) {
+                val column = groupWidthPx / 3
+                width = column
+                weight = 0f
+                rightMargin = -column
+            } else {
+                width = 0
+                weight = 1f
+                rightMargin = 0
+            }
         }
         // Reviewer pads this area by the system bar inset (when and how much depends on the moment), and the
         // padding is part of the height: add it, so the two rows always get their full space
@@ -443,9 +458,16 @@ abstract class AbstractFlashcardViewer :
         }
         if (againBelow && again != null) {
             options.post {
-                val totalWidth = options.width.toFloat()
-                // "Again" normally sits in the first quarter, so its centre is at 12.5% of the width
-                again.translationX = totalWidth * againPercent / 100f - totalWidth * 0.125f
+                val row = findViewById<View>(R.id.ease_buttons)
+                val content = (row?.width?.takeIf { it > 0 } ?: (options.width - options.paddingLeft - options.paddingRight)).toFloat()
+                val column = content / 3f
+                (again.layoutParams as? LinearLayout.LayoutParams)?.apply {
+                    width = column.toInt()
+                    rightMargin = -column.toInt()
+                }
+                // the position keeps its old meaning (percent of a 4 column row): 37.5 is right under "Hard"
+                again.translationX = column * (4f * againPercent / 100f - 1.5f)
+                again.requestLayout()
             }
         } else {
             again?.translationX = 0f
