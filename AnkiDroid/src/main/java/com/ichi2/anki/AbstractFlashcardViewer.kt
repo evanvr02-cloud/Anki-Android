@@ -202,6 +202,7 @@ abstract class AbstractFlashcardViewer :
     }
 
     private var dragOverlay: FrameLayout? = null
+    private var againDragMode = false
 
     /**
      * Drag mode is switched on in the preferences, but the overlay is only shown while the answer side is up,
@@ -214,19 +215,26 @@ abstract class AbstractFlashcardViewer :
     }
 
     /**
-     * Drag mode: a see-through layer over the whole reviewer lets the person drag the answer buttons anywhere.
-     * The position is saved in the preferences when the finger is lifted.
+     * Drag mode: a see-through layer over the whole reviewer lets the person arrange the answer buttons.
+     * - drag with one finger: moves the whole button area (position is saved when the finger is lifted)
+     * - pinch with two fingers: resizes the area keeping its proportions (width % and row height dp are saved)
+     * - double tap on "Again" (needs the "Again below" option): drag "Again" left/right; the first "Selesai"
+     *   saves its position and goes back to moving the area, the second "Selesai" leaves drag mode
      */
     private fun updateDragMode(enabled: Boolean) {
         val front = findViewById<ViewGroup>(R.id.front_frame) ?: return
         val area = findViewById<View>(R.id.bottom_area_layout) ?: return
+        val again = findViewById<View>(R.id.flashcard_layout_ease1)
         if (!enabled) {
             dragOverlay?.let { front.removeView(it) }
             dragOverlay = null
+            againDragMode = false
             area.foreground = null
+            again?.foreground = null
             return
         }
         if (dragOverlay != null) return
+        againDragMode = false
         val density = resources.displayMetrics.density
 
         val outline =
@@ -235,21 +243,62 @@ abstract class AbstractFlashcardViewer :
                 setStroke((2 * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
         area.foreground = outline
+        val againOutline =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke((2 * density).toInt().coerceAtLeast(1), Color.YELLOW)
+            }
 
         val overlay = FrameLayout(this)
         overlay.setBackgroundColor(Color.argb(40, 0, 0, 0))
         overlay.elevation = 60 * density
 
+        val hintArea = "Seret untuk memindahkan tombol\nCubit dua jari untuk ubah ukuran\nKetuk 2x Again untuk geser Again"
+        val hintAgain = "Seret ke kiri/kanan untuk memindahkan Again"
         val hint =
             android.widget.TextView(this).apply {
-                text = "Seret di mana saja untuk memindahkan tombol jawaban"
+                text = hintArea
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.argb(160, 0, 0, 0))
                 setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
                 gravity = android.view.Gravity.CENTER
             }
+
+        fun setAgainMode(on: Boolean) {
+            againDragMode = on
+            hint.text = if (on) hintAgain else hintArea
+            again?.foreground = if (on) againOutline else null
+        }
+
+        val done =
+            android.widget.Button(this).apply {
+                text = "Selesai"
+                setOnClickListener {
+                    if (againDragMode) {
+                        // first "Selesai": keep the position of "Again", go back to moving the whole area
+                        saveAgainPosition()
+                        setAgainMode(false)
+                    } else {
+                        sharedPrefs().edit().putBoolean("answerAreaDragMode", false).apply()
+                        updateDragMode(false)
+                        applyAnswerAreaSize(retry = false)
+                    }
+                }
+            }
+        val panel =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(
+                    done,
+                    LinearLayout
+                        .LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { topMargin = (12 * density).toInt() },
+                )
+            }
         overlay.addView(
-            hint,
+            panel,
             FrameLayout
                 .LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -257,51 +306,135 @@ abstract class AbstractFlashcardViewer :
                     android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
                 ).apply { topMargin = (90 * density).toInt() },
         )
-        val done =
-            android.widget.Button(this).apply {
-                text = "Selesai"
-                setOnClickListener {
-                    sharedPrefs().edit().putBoolean("answerAreaDragMode", false).apply()
-                    updateDragMode(false)
-                    applyAnswerAreaSize(retry = false)
-                }
+
+        // double tap on "Again" -> move "Again" only
+        val againHit = { e: MotionEvent ->
+            if (again == null) {
+                false
+            } else {
+                val loc = IntArray(2)
+                again.getLocationOnScreen(loc) // includes the translation applied to "Again"
+                val slop = 8 * density
+                e.rawX in (loc[0] - slop)..(loc[0] + again.width + slop) &&
+                    e.rawY in (loc[1] - slop)..(loc[1] + again.height + slop)
             }
-        overlay.addView(
-            done,
-            FrameLayout
-                .LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,
-                ).apply { topMargin = (150 * density).toInt() },
-        )
+        }
+        val taps =
+            GestureDetector(
+                this,
+                object : SimpleOnGestureListener() {
+                    override fun onDoubleTap(e: MotionEvent): Boolean {
+                        if (againDragMode || !againHit(e)) return false
+                        val below = sharedPrefs().all["answerAgainBelow"] as? Boolean ?: false
+                        if (!below) {
+                            showThemedToast(
+                                this@AbstractFlashcardViewer,
+                                "Nyalakan opsi \"Again di bawah\" dulu untuk menggeser Again",
+                                true,
+                            )
+                            return true
+                        }
+                        setAgainMode(true)
+                        return true
+                    }
+                },
+            )
+
+        // pinch -> proportional resize (width % and row height dp change by the same factor)
+        var pinchW0 = 100
+        var pinchH0 = 96
+        var pinchScale = 1f
+        val scaler =
+            android.view.ScaleGestureDetector(
+                this,
+                object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
+                        if (againDragMode) return false
+                        val prefs = sharedPrefs()
+                        pinchW0 = ((prefs.all["answerAreaWidth"] as? Number)?.toInt() ?: 100).coerceIn(40, 100)
+                        pinchH0 = ((prefs.all["answerAreaHeight"] as? Number)?.toInt() ?: 96).coerceIn(48, 200)
+                        pinchScale = 1f
+                        return true
+                    }
+
+                    override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                        val lo = minOf(maxOf(40f / pinchW0, 48f / pinchH0), 1f)
+                        val hi = maxOf(minOf(100f / pinchW0, 200f / pinchH0), 1f)
+                        pinchScale = (pinchScale * detector.scaleFactor).coerceIn(lo, hi)
+                        sharedPrefs()
+                            .edit()
+                            .putInt("answerAreaWidth", Math.round(pinchW0 * pinchScale))
+                            .putInt("answerAreaHeight", Math.round(pinchH0 * pinchScale))
+                            .apply()
+                        applyAnswerAreaSize(retry = false)
+                        return true
+                    }
+                },
+            )
+        scaler.isQuickScaleEnabled = false // a double tap followed by a drag must not count as a pinch
 
         var startX = 0f
         var startY = 0f
         var startLeft = 0
         var startBottom = 0
+        var againStartX = 0f
+        var againStartTx = 0f
+        var pinched = false
         overlay.setOnTouchListener { _, event ->
+            taps.onTouchEvent(event)
+            scaler.onTouchEvent(event)
+            if (againDragMode) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        againStartX = event.rawX
+                        againStartTx = again?.translationX ?: 0f
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (again != null) {
+                            // stay inside the three columns: from under "Hard" to under "Easy"
+                            again.translationX = (againStartTx + (event.rawX - againStartX)).coerceIn(0f, 2f * again.width)
+                        }
+                    }
+                }
+                return@setOnTouchListener true
+            }
             val lp = area.layoutParams as? RelativeLayout.LayoutParams ?: return@setOnTouchListener true
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    pinched = false
                     startX = event.rawX
                     startY = event.rawY
                     startLeft = lp.leftMargin
                     startBottom = lp.bottomMargin
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    val maxLeft = (front.width - area.width).coerceAtLeast(0)
-                    val maxBottom = (front.height - area.height).coerceAtLeast(0)
-                    lp.leftMargin = (startLeft + (event.rawX - startX)).toInt().coerceIn(0, maxLeft)
-                    lp.bottomMargin = (startBottom - (event.rawY - startY)).toInt().coerceIn(0, maxBottom)
-                    area.layoutParams = lp
+                MotionEvent.ACTION_POINTER_DOWN -> pinched = true
+                MotionEvent.ACTION_MOVE ->
+                    if (!pinched && !scaler.isInProgress) {
+                        val maxLeft = (front.width - area.width).coerceAtLeast(0)
+                        val maxBottom = (front.height - area.height).coerceAtLeast(0)
+                        lp.leftMargin = (startLeft + (event.rawX - startX)).toInt().coerceIn(0, maxLeft)
+                        lp.bottomMargin = (startBottom - (event.rawY - startY)).toInt().coerceIn(0, maxBottom)
+                        area.layoutParams = lp
+                    }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // after a pinch the position was already re-applied from the preferences: do not overwrite it
+                    if (!pinched) saveDraggedPosition(front, area, lp)
+                    pinched = false
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> saveDraggedPosition(front, area, lp)
             }
             true
         }
         front.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         dragOverlay = overlay
+    }
+
+    /** Saves where "Again" was dragged. The preference keeps its old meaning (percent of a 4 column row). */
+    private fun saveAgainPosition() {
+        val again = findViewById<View>(R.id.flashcard_layout_ease1) ?: return
+        val column = again.width.toFloat()
+        if (column <= 0f) return
+        val percent = Math.round(100f * (again.translationX / column + 1.5f) / 4f).coerceIn(0, 100)
+        sharedPrefs().edit().putInt("answerAgainPosition", percent).apply()
     }
 
     private fun saveDraggedPosition(
@@ -323,6 +456,106 @@ abstract class AbstractFlashcardViewer :
             .putInt("answerAreaMarginBottom", marginDp)
             .putInt("answerAreaOffsetX", percent)
             .apply()
+    }
+
+    // ---- Hidden ways to switch drag mode on (they write the same preference as the settings switch) ----
+    private val hiddenHandler = Handler(Looper.getMainLooper())
+    private val volumeKeys = ArrayList<Pair<Int, Long>>()
+    private var twoFingerStart: FloatArray? = null
+    private val twoFingerHold = Runnable { switchDragModeOn() }
+
+    /** Volume up, down, down, up (each press within 1 s of the previous one). The key events are still passed on. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            val now = SystemClock.uptimeMillis()
+            if (volumeKeys.isNotEmpty() && now - volumeKeys.last().second > 1000) volumeKeys.clear()
+            volumeKeys.add(code to now)
+            if (volumeKeys.size > 4) volumeKeys.removeAt(0)
+            val pattern =
+                listOf(
+                    KeyEvent.KEYCODE_VOLUME_UP,
+                    KeyEvent.KEYCODE_VOLUME_DOWN,
+                    KeyEvent.KEYCODE_VOLUME_DOWN,
+                    KeyEvent.KEYCODE_VOLUME_UP,
+                )
+            if (volumeKeys.map { it.first } == pattern) {
+                volumeKeys.clear()
+                switchDragModeOn()
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Two fingers held still on the screen for about 1.8 s. Touches are only observed, never consumed. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelTwoFingerHold()
+                val alreadyOn = (sharedPrefs().all["answerAreaDragMode"] as? Boolean) == true
+                if (ev.pointerCount == 2 && !alreadyOn) {
+                    twoFingerStart = floatArrayOf(ev.getX(0), ev.getY(0), ev.getX(1), ev.getY(1))
+                    hiddenHandler.postDelayed(twoFingerHold, 1800)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val start = twoFingerStart
+                if (start != null && ev.pointerCount == 2) {
+                    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop * 3
+                    if (kotlin.math.abs(ev.getX(0) - start[0]) > slop ||
+                        kotlin.math.abs(ev.getY(0) - start[1]) > slop ||
+                        kotlin.math.abs(ev.getX(1) - start[2]) > slop ||
+                        kotlin.math.abs(ev.getY(1) - start[3]) > slop
+                    ) {
+                        cancelTwoFingerHold()
+                    }
+                }
+            }
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> cancelTwoFingerHold()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun cancelTwoFingerHold() {
+        hiddenHandler.removeCallbacks(twoFingerHold)
+        twoFingerStart = null
+    }
+
+    private fun switchDragModeOn() {
+        twoFingerStart = null
+        val prefs = sharedPrefs()
+        if ((prefs.all["answerAreaDragMode"] as? Boolean) == true) return
+        prefs.edit().putBoolean("answerAreaDragMode", true).apply()
+        buzz()
+        showThemedToast(
+            this,
+            if (displayAnswer) "Mode seret aktif" else "Mode seret aktif. Tekan Show Answer dulu",
+            true,
+        )
+        refreshDragMode()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buzz() {
+        try {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            if (vibrator == null || !vibrator.hasVibrator()) {
+                window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(android.os.VibrationEffect.createOneShot(120, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                vibrator.vibrate(120)
+            }
+        } catch (e: Exception) {
+            // e.g. the VIBRATE permission is not declared: fall back to the system haptic feedback
+            window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        }
     }
 
     /**
