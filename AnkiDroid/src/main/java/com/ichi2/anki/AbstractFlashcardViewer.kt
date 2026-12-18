@@ -201,6 +201,45 @@ abstract class AbstractFlashcardViewer :
         )
     }
 
+    /**
+     * Removes every press feedback from "Show answer" only: the ripple (light spreading from the touch point)
+     * and the colour change while it is pressed. The drawables are [mutate]d before being touched, so the ease
+     * buttons, which share the same drawable resource, keep their own feedback.
+     */
+    private fun removeShowAnswerRipple() {
+        val flip = findViewById<View>(R.id.flashcard_layout_flip) ?: return
+        val clear = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
+
+        // keep only the "not pressed" look of state lists, also inside layer drawables
+        fun normalLook(d: android.graphics.drawable.Drawable): android.graphics.drawable.Drawable {
+            if (d is android.graphics.drawable.RippleDrawable) return d
+            if (d is android.graphics.drawable.DrawableContainer) {
+                d.mutate()
+                d.setState(intArrayOf())
+                val current = d.current
+                return if (current !== d) normalLook(current) else d
+            }
+            if (d is android.graphics.drawable.LayerDrawable) {
+                d.mutate()
+                for (i in 0 until d.numberOfLayers) {
+                    val layer = d.getDrawable(i)
+                    val plain = normalLook(layer)
+                    if (plain !== layer) d.setDrawable(i, plain)
+                }
+                return d
+            }
+            return d
+        }
+
+        fun silence(view: View) {
+            view.background?.let { view.background = normalLook(it) }
+            (view.background?.mutate() as? android.graphics.drawable.RippleDrawable)?.setColor(clear)
+            (view.foreground?.mutate() as? android.graphics.drawable.RippleDrawable)?.setColor(clear)
+        }
+        silence(flip)
+        (flip as? ViewGroup)?.children?.forEach { silence(it) }
+    }
+
     private fun applyAnswerAreaSize(retry: Boolean = true) {
         val prefs = sharedPrefs()
         val density = resources.displayMetrics.density
@@ -220,6 +259,7 @@ abstract class AbstractFlashcardViewer :
                 R.id.flashcard_layout_ease4,
             ).map { findViewById<View>(it) }
         val again = easeButtons[0]
+        removeShowAnswerRipple()
 
         // when "Again" is moved below the row, the area is two rows tall and the row keeps its place
         val bottomDp = if (againBelow) maxOf(marginDp - heightDp, 0) else marginDp
