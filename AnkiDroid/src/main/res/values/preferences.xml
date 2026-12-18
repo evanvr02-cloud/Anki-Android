@@ -183,6 +183,8 @@
     <string name="answer_button_size_preference">answerButtonSize</string>
     <string name="answer_again_below_key">answerAgainBelow</string>
     <string name="answer_again_position_key">answerAgainPosition</string>
+    <string name="answer_area_width_key">answerAreaWidth</string>
+    <string name="answer_area_drag_mode_key">answerAreaDragMode</string>
     <string name="answer_area_margin_bottom_key">answerAreaMarginBottom</string>
     <string name="answer_area_height_key">answerAreaHeight</string>
     <string name="answer_button_size_pref_key">answerBtnSize</string>
