@@ -204,6 +204,16 @@ abstract class AbstractFlashcardViewer :
     private var dragOverlay: FrameLayout? = null
 
     /**
+     * Drag mode is switched on in the preferences, but the overlay is only shown while the answer side is up,
+     * i.e. when the ease buttons (Again/Hard/Good/Easy) are visible, so the person sees the buttons they are placing.
+     * On the question side the overlay is removed, so "Show answer" can be tapped normally.
+     */
+    private fun refreshDragMode() {
+        val dragMode = sharedPrefs().all["answerAreaDragMode"] as? Boolean ?: false
+        updateDragMode(dragMode && displayAnswer)
+    }
+
+    /**
      * Drag mode: a see-through layer over the whole reviewer lets the person drag the answer buttons anywhere.
      * The position is saved in the preferences when the finger is lifted.
      */
@@ -363,7 +373,6 @@ abstract class AbstractFlashcardViewer :
         val againPercent = (prefs.all["answerAgainPosition"] as? Number)?.toInt() ?: 44
         val widthPercent = ((prefs.all["answerAreaWidth"] as? Number)?.toInt() ?: 100).coerceIn(40, 100)
         val offsetPercent = ((prefs.all["answerAreaOffsetX"] as? Number)?.toInt() ?: 50).coerceIn(0, 100)
-        val dragMode = prefs.all["answerAreaDragMode"] as? Boolean ?: false
         val rowPx = (heightDp * density).toInt()
         val area = findViewById<View>(R.id.bottom_area_layout) ?: return
         val options = findViewById<View>(R.id.answer_options_layout) ?: return
@@ -472,7 +481,7 @@ abstract class AbstractFlashcardViewer :
         } else {
             again?.translationX = 0f
         }
-        updateDragMode(dragMode)
+        refreshDragMode()
         if (retry) {
             // the very first pass can be measured before the screen has settled (opening the settings and coming
             // back fixed it), so apply once more shortly after
@@ -1674,6 +1683,7 @@ abstract class AbstractFlashcardViewer :
         }
         updateCard(content)
         hideEaseButtons()
+        refreshDragMode()
         // If Card-based TTS is enabled, we "automatic display" after the TTS has finished as we don't know the duration
         Timber.i(
             "AbstractFlashcardViewer:: Question successfully shown for card id %d",
@@ -1720,6 +1730,7 @@ abstract class AbstractFlashcardViewer :
         }
         updateCard(answerContent)
         displayAnswerBottomBar()
+        refreshDragMode()
     }
 
     override fun scrollCurrentCardBy(dy: Int) {
@@ -2309,6 +2320,7 @@ abstract class AbstractFlashcardViewer :
             automaticAnswer.onDisplayQuestion()
             updateCard(content)
             hideEaseButtons()
+            refreshDragMode()
             Timber.i(
                 "AbstractFlashcardViewer:: Question successfully shown for card id %d",
                 currentCard!!.id,
