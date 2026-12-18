@@ -191,6 +191,9 @@ abstract class AbstractFlashcardViewer :
     BaseSnackbarBuilderProvider,
     ChangeManager.Subscriber,
     PostRequestHandler {
+    private var answerAreaRowPx = 0
+    private var answerAreaAgainBelow = false
+
     init {
         lifecycle.addObserver(
             object : androidx.lifecycle.DefaultLifecycleObserver {
@@ -201,7 +204,7 @@ abstract class AbstractFlashcardViewer :
         )
     }
 
-    private fun applyAnswerAreaSize() {
+    private fun applyAnswerAreaSize(retry: Boolean = true) {
         val prefs = sharedPrefs()
         val density = resources.displayMetrics.density
         val marginDp = (prefs.all["answerAreaMarginBottom"] as? Number)?.toInt() ?: 242
@@ -224,7 +227,25 @@ abstract class AbstractFlashcardViewer :
         // when "Again" is moved below the row, the area is two rows tall and the row keeps its place
         val bottomDp = if (againBelow) maxOf(marginDp - heightDp, 0) else marginDp
         (area.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin = (bottomDp * density).toInt()
-        options.layoutParams.height = if (againBelow) rowPx * 2 else rowPx
+        // Reviewer pads this area by the system bar inset (when and how much depends on the moment), and the
+        // padding is part of the height: add it, so the two rows always get their full space
+        answerAreaRowPx = rowPx
+        answerAreaAgainBelow = againBelow
+        val padding = options.paddingTop + options.paddingBottom
+        options.layoutParams.height = if (againBelow) rowPx * 2 + padding else rowPx
+        if (options.getTag(R.id.answer_options_layout) == null) {
+            options.setTag(R.id.answer_options_layout, true)
+            options.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                // the padding changes later, when the insets arrive: follow it
+                if (answerAreaAgainBelow) {
+                    val wanted = answerAreaRowPx * 2 + v.paddingTop + v.paddingBottom
+                    if (v.layoutParams.height != wanted) {
+                        v.layoutParams.height = wanted
+                        v.post { v.requestLayout() }
+                    }
+                }
+            }
+        }
         for (button in easeButtons) {
             button?.layoutParams?.height = if (againBelow) rowPx else ViewGroup.LayoutParams.MATCH_PARENT
             // keep the row glued to the top of the area, otherwise it drifts down when the area is two rows tall
@@ -237,8 +258,22 @@ abstract class AbstractFlashcardViewer :
             gravity = android.view.Gravity.TOP
         }
         again?.translationY = if (againBelow) rowPx.toFloat() else 0f
+        // let the area measure itself again, and never cut off children that stick out of it
+        area.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        (area as? ViewGroup)?.clipChildren = false
         area.requestLayout()
         options.requestLayout()
+        if (againBelow) {
+            area.post {
+                // wrap_content can end up shorter than the two-row options area, which pushes the
+                // buttons down and cuts the bottom of "Again": if so, force the area to be tall enough
+                val needed = options.top + options.layoutParams.height
+                if (area.height in 1 until needed) {
+                    area.layoutParams.height = needed
+                    area.requestLayout()
+                }
+            }
+        }
         if (againBelow && again != null) {
             options.post {
                 val totalWidth = options.width.toFloat()
@@ -247,6 +282,13 @@ abstract class AbstractFlashcardViewer :
             }
         } else {
             again?.translationX = 0f
+        }
+        if (retry) {
+            // the very first pass can be measured before the screen has settled (opening the settings and coming
+            // back fixed it), so apply once more shortly after
+            area.postDelayed({
+                if (!isFinishing && !isDestroyed) applyAnswerAreaSize(retry = false)
+            }, 300)
         }
     }
 
