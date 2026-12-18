@@ -100,7 +100,6 @@ import com.ichi2.anki.cardviewer.ViewerRefresh
 import com.ichi2.anki.cardviewer.handledGamepadKeyDown
 import com.ichi2.anki.cardviewer.handledGamepadKeyUp
 import com.ichi2.anki.common.android.animationDisabled
-import com.ichi2.anki.common.android.animationEnabled
 import com.ichi2.anki.common.annotations.NeedsTest
 import com.ichi2.anki.common.destinations.NoteEditorDestination
 import com.ichi2.anki.common.destinations.PreferencesDestination
@@ -109,7 +108,6 @@ import com.ichi2.anki.common.preferences.sharedPrefs
 import com.ichi2.anki.common.ui.TransitionDirection
 import com.ichi2.anki.common.utils.HashUtil.hashSetInit
 import com.ichi2.anki.common.utils.android.HandlerUtils.newHandler
-import com.ichi2.anki.common.utils.android.getResFromAttr
 import com.ichi2.anki.common.utils.android.showThemedToast
 import com.ichi2.anki.common.utils.ext.showIntervalsOnButtons
 import com.ichi2.anki.compat.CompatHelper.Companion.resolveActivityCompat
@@ -179,7 +177,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.function.Consumer
 import java.util.function.Function
 import kotlin.math.abs
-import com.ichi2.anki.common.android.R as CommonR
 
 abstract class AbstractFlashcardViewer :
     NavigationDrawerActivity(),
@@ -258,6 +255,7 @@ abstract class AbstractFlashcardViewer :
             gravity = android.view.Gravity.TOP
         }
         again?.translationY = if (againBelow) rowPx.toFloat() else 0f
+        if (!againBelow) again?.alpha = 1f
         // let the area measure itself again, and never cut off children that stick out of it
         area.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
         (area as? ViewGroup)?.clipChildren = false
@@ -1069,9 +1067,8 @@ abstract class AbstractFlashcardViewer :
                 }
             }
         }
-        if (animationEnabled()) {
-            flipCardLayout?.setBackgroundResource(getResFromAttr(this, CommonR.attr.answerButtonRippleRef))
-        }
+        // no ripple (the white light that spreads from the touch point) on "Show answer": the plain
+        // background from the layout stays. The ease buttons keep their own feedback.
         if (!buttonHeightSet && relativeButtonSize != 100) {
             val params = flipCardLayout!!.layoutParams
             params.height = params.height * relativeButtonSize / 100
@@ -1237,6 +1234,16 @@ abstract class AbstractFlashcardViewer :
 
     protected open fun displayAnswerBottomBar() {
         flipCardLayout!!.isClickable = false
+        // when "Again" sits below the row, the fading "Show answer" button does not cover it: fade it in with the row
+        findViewById<View>(R.id.flashcard_layout_ease1)?.apply {
+            animate().cancel()
+            if (answerAreaAgainBelow && !animationDisabled()) {
+                alpha = 0f
+                animate().alpha(1f).setDuration(shortAnimDuration.toLong())
+            } else {
+                alpha = 1f
+            }
+        }
         easeButtonsLayout!!.visibility = View.VISIBLE
         if (largeAnswerButtons) {
             easeButtonsLayout!!.orientation = LinearLayout.VERTICAL
@@ -1272,6 +1279,13 @@ abstract class AbstractFlashcardViewer :
     }
 
     protected open fun hideEaseButtons() {
+        // nothing covers "Again" when it sits below the row, so hide it at once instead of when the fade ends
+        if (answerAreaAgainBelow) {
+            findViewById<View>(R.id.flashcard_layout_ease1)?.apply {
+                animate().cancel()
+                alpha = 0f
+            }
+        }
         val after = Runnable { actualHideEaseButtons() }
         val easeButtonsVisible = easeButtonsLayout?.visibility == View.VISIBLE
         flipCardLayout?.isClickable = true
