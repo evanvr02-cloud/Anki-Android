@@ -34,6 +34,18 @@
         android:valueFrom="48"
         android:valueTo="400"
         android:stepSize="1" />
+    <com.ichi2.preferences.SliderPreference
+        android:title="Lebar tombol jawaban (% layar)"
+        android:key="@string/answer_area_width_key"
+        android:defaultValue="100"
+        android:valueFrom="40"
+        android:valueTo="100"
+        android:stepSize="1" />
+    <SwitchPreferenceCompat
+        android:key="@string/answer_area_drag_mode_key"
+        android:defaultValue="false"
+        android:title="Mode geser tombol jawaban"
+        android:summary="Nyalakan, buka layar belajar, lalu seret tombol ke tempat yang kamu mau. Ketuk Selesai kalau sudah pas."/>
     <SwitchPreferenceCompat
         android:key="@string/answer_again_below_key"
         android:defaultValue="false"
