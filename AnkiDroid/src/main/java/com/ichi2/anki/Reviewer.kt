@@ -255,6 +255,7 @@ open class Reviewer :
         textBarNew = findViewById(R.id.new_number)
         textBarLearn = findViewById(R.id.learn_number)
         textBarReview = findViewById(R.id.review_number)
+        setupCountersToggle()
         toolbar = findViewById(R.id.toolbar)
         micToolBarLayer = findViewById(R.id.mic_tool_bar_layer)
         processor = BindingMap(sharedPrefs(), ViewerCommand.entries, this)
@@ -266,6 +267,31 @@ open class Reviewer :
         startLoadingCollection()
         registerOnForgetHandler { listOf(currentCardId!!) }
         previousCardId = savedInstanceState?.getLongOrNull(STATE_PREVIOUS_CARD_ID)
+    }
+
+    /**
+     * Tap one of the three counters (new / learn / review) to hide them; tap again to show them.
+     * Hiding only makes them fully transparent (alpha 0): the views keep their size, keep updating,
+     * and stay tappable, so the tap area is exactly the area of the numbers.
+     * The state is stored in the preferences, so it stays until the counters are tapped again.
+     * (Visibility is not used because the code below already switches it between GONE and VISIBLE.)
+     */
+    private fun setupCountersToggle() {
+        val key = "hideCardCounters"
+        val counters = listOf(textBarNew, textBarLearn, textBarReview)
+
+        fun applyHiddenState() {
+            val hidden = sharedPrefs().getBoolean(key, false)
+            counters.forEach { it.alpha = if (hidden) 0f else 1f }
+        }
+        applyHiddenState()
+        counters.forEach { counter ->
+            counter.setOnClickListener {
+                val hidden = !sharedPrefs().getBoolean(key, false)
+                sharedPrefs().edit().putBoolean(key, hidden).apply()
+                applyHiddenState()
+            }
+        }
     }
 
     override fun onPause() {
