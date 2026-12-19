@@ -526,13 +526,43 @@ open class Reviewer :
             }
             insets
         }
+        // Measure the real height of the toolbar block (everything above the counts bar, without the
+        // status bar padding) while the normal layout is shown, and keep it (in dp) for the fullscreen
+        // mode, which has no toolbar. This way the real value is used instead of a guess.
+        if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) {
+            val toolbarContainer = findViewById<View>(R.id.toolbar_container)
+            toolbarContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+                val blockPx = (bottom - top) - v.paddingTop
+                if (blockPx > 0) {
+                    val blockDp = blockPx / resources.displayMetrics.density
+                    if (sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f) != blockDp) {
+                        sharedPrefs().edit().putFloat("reviewerToolbarBlockDp", blockDp).apply()
+                    }
+                }
+            }
+        }
         findViewById<View>(R.id.top_bar).also { topBar ->
             // in BUTTONS_ONLY, the counts bar sits at the top of the window
             val baseTopPadding = topBar.paddingTop
             // top padding is added to stop the counts appearing inside rounded corners
             // TODO: left padding could be used; but this screen is deprecated
+            // BUTTONS_ONLY has no toolbar, so without this the counts bar (and the card below it)
+            // jump up by the toolbar's height. Add that height back so the card stays exactly where
+            // it is in the normal mode. If it is a few pixels off on a device, tune it here.
+            val measuredDp = sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f)
+            val toolbarHeight =
+                if (measuredDp > 0f) {
+                    // measured in the normal mode
+                    (measuredDp * resources.displayMetrics.density + 0.5f).toInt()
+                } else {
+                    // not measured yet (the normal mode was never shown): standard action bar height
+                    val typedArray = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize))
+                    val actionBarSize = typedArray.getDimensionPixelSize(0, 0)
+                    typedArray.recycle()
+                    actionBarSize
+                }
             val topBarTop: (WindowInsetsCompat) -> Int = {
-                baseTopPadding + it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top
+                baseTopPadding + it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top + toolbarHeight
             }
             clearInsets(
                 topBar,
@@ -1434,6 +1464,50 @@ open class Reviewer :
     }
 
     private fun isFlagItem(menuItem: MenuItem): Boolean = flagItemIds.contains(menuItem.itemId)
+
+    // Volume key combo (down, up, up, down) toggles the fullscreen mode "Hide the system bars".
+    // The keys are only observed and still passed on, so the volume itself changes as usual
+    // (down + up + up + down cancels out).
+    private val hideBarsKeyCombo =
+        listOf(
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+        )
+    private var hideBarsComboProgress = 0
+    private var hideBarsComboLastTime = 0L
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        if (isVolumeKey && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            // the whole combo must be pressed within 3 seconds, otherwise it starts over
+            if (event.eventTime - hideBarsComboLastTime > 3000) hideBarsComboProgress = 0
+            hideBarsComboLastTime = event.eventTime
+            if (event.keyCode == hideBarsKeyCombo[hideBarsComboProgress]) {
+                hideBarsComboProgress++
+                if (hideBarsComboProgress == hideBarsKeyCombo.size) {
+                    hideBarsComboProgress = 0
+                    toggleHideSystemBars()
+                }
+            } else {
+                // wrong key: start over, but this key may be the first key of the combo
+                hideBarsComboProgress = if (event.keyCode == hideBarsKeyCombo[0]) 1 else 0
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Any fullscreen mode -> off; off -> "Hide the system bars". The screen is recreated by [setFullscreenMode]. */
+    private fun toggleHideSystemBars() {
+        setFullscreenMode(
+            if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) {
+                FullScreenMode.BUTTONS_ONLY
+            } else {
+                FullScreenMode.BUTTONS_AND_MENU
+            },
+        )
+    }
 
     override fun onKeyDown(
         keyCode: Int,
