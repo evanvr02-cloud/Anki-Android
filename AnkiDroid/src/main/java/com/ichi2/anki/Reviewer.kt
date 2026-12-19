@@ -405,7 +405,9 @@ open class Reviewer :
 
     override fun getContentViewAttr(fullscreenMode: FullScreenMode): Int =
         when (fullscreenMode) {
-            FullScreenMode.BUTTONS_ONLY -> R.layout.activity_reviewer_fullscreen
+            // Same layout as the normal mode: the toolbar is only made invisible (its space is kept),
+            // so the card and the answer buttons stay exactly where they are in the normal mode
+            FullScreenMode.BUTTONS_ONLY -> R.layout.activity_reviewer
             FullScreenMode.FULLSCREEN_ALL_GONE -> R.layout.activity_reviewer_fullscreen_noanswers
             FullScreenMode.BUTTONS_AND_MENU -> R.layout.activity_reviewer
         }
@@ -470,9 +472,10 @@ open class Reviewer :
         // 3 button nav: when hidden, the 'show answer' button should be
         // at the same position it would be with a gesture nav, to save screen space.
         val bottomStrip = GESTURE_BAR_HEIGHT.toPx(this)
-        val bottomStripOrBars: (WindowInsetsCompat) -> Int = {
+        // Fixed: does not change when the bars appear or disappear, so 'show answer' never moves
+        val stableBottomStripAndKeyboard: (WindowInsetsCompat) -> Int = {
             maxOf(
-                bottomBarsAndKeyboard(it),
+                it.getInsets(ime()).bottom,
                 minOf(it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).bottom, bottomStrip),
             )
         }
@@ -488,7 +491,7 @@ open class Reviewer :
             when {
                 !answerButtonsAtBottom -> zero
                 fullscreenMode == FullScreenMode.FULLSCREEN_ALL_GONE -> stableBottomBarsAndKeyboard
-                immersive -> bottomStripOrBars
+                immersive -> stableBottomStripAndKeyboard
                 else -> bottomBarsAndKeyboard
             }
 
@@ -516,7 +519,14 @@ open class Reviewer :
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.toolbar_container)) { container, insets ->
             val bars = insets.bars()
-            container.updatePadding(left = bars.left, top = bars.top, right = bars.right)
+            // in immersive review the status bar may be hidden, but its space is kept so nothing moves
+            val topInset =
+                if (immersive) {
+                    insets.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top
+                } else {
+                    bars.top
+                }
+            container.updatePadding(left = bars.left, top = topInset, right = bars.right)
             if (answerButtonsAtBottom && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // SystemBarStyle.dark suits a bottom bar over the dark answer area, but a
                 // side bar sits over the window background, where light icons would be
@@ -526,57 +536,15 @@ open class Reviewer :
             }
             insets
         }
-        // Measure the real height of the toolbar block (everything above the counts bar, without the
-        // status bar padding) while the normal layout is shown, and keep it (in dp) for the fullscreen
-        // mode, which has no toolbar. This way the real value is used instead of a guess.
-        if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) {
-            val toolbarContainer = findViewById<View>(R.id.toolbar_container)
-            toolbarContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-                val blockPx = (bottom - top) - v.paddingTop
-                if (blockPx > 0) {
-                    val blockDp = blockPx / resources.displayMetrics.density
-                    if (sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f) != blockDp) {
-                        sharedPrefs().edit().putFloat("reviewerToolbarBlockDp", blockDp).apply()
-                    }
-                }
-            }
-        }
         findViewById<View>(R.id.top_bar).also { topBar ->
-            // in BUTTONS_ONLY, the counts bar sits at the top of the window
-            val baseTopPadding = topBar.paddingTop
-            // top padding is added to stop the counts appearing inside rounded corners
-            // TODO: left padding could be used; but this screen is deprecated
-            // BUTTONS_ONLY has no toolbar, so without this the counts bar (and the card below it)
-            // jump up by the toolbar's height. Add that height back so the card stays exactly where
-            // it is in the normal mode. If it is a few pixels off on a device, tune it here.
-            val measuredDp = sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f)
-            val toolbarHeight =
-                if (measuredDp > 0f) {
-                    // measured in the normal mode
-                    (measuredDp * resources.displayMetrics.density + 0.5f).toInt()
-                } else {
-                    // not measured yet (the normal mode was never shown): standard action bar height
-                    val typedArray = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize))
-                    val actionBarSize = typedArray.getDimensionPixelSize(0, 0)
-                    typedArray.recycle()
-                    actionBarSize
-                }
-            val topBarTop: (WindowInsetsCompat) -> Int = {
-                baseTopPadding + it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top + toolbarHeight
-            }
+            // the counts bar is laid out below the toolbar (kept, though invisible, in immersive review)
             clearInsets(
                 topBar,
                 basePadding = resources.getDimensionPixelSize(CommonR.dimen.side_margin),
-                top = if (fullscreenMode == FullScreenMode.BUTTONS_ONLY) topBarTop else null,
             )
         }
 
-        val contentAtWindowTop =
-            when (fullscreenMode) {
-                FullScreenMode.FULLSCREEN_ALL_GONE -> true
-                FullScreenMode.BUTTONS_ONLY -> !prefShowTopbar
-                FullScreenMode.BUTTONS_AND_MENU -> false
-            }
+        val contentAtWindowTop = fullscreenMode == FullScreenMode.FULLSCREEN_ALL_GONE
         val contentTop = if (contentAtWindowTop) topBars else null
         // side insets only. The card is laid out below this (usually empty) wrap_content
         // layer and clears the top inset itself: top padding here would give the layer
@@ -750,8 +718,27 @@ open class Reviewer :
      */
     private fun syncControlsWithSystemBars() {
         if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) return
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root_layout)) { _, insets ->
+        // BUTTONS_ONLY keeps the toolbar's space (INVISIBLE, not GONE) so the layout never moves
+        val toolbarKeepsSpace = fullscreenMode == FullScreenMode.BUTTONS_ONLY
+        // what the toolbar was last told to do, so that it always follows the real state of the bars
+        var toolbarTarget: Boolean? = null
+        if (toolbarKeepsSpace) {
+            findViewById<View>(R.id.toolbar_container).visibility = View.INVISIBLE
+        }
+        val root = findViewById<View>(R.id.root_layout) ?: findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val visible = insets.isVisible(navigationBars())
+
+            if (toolbarKeepsSpace && toolbarTarget != visible) {
+                toolbarTarget = visible
+                val toolbarContainer = findViewById<View>(R.id.toolbar_container)
+                if (visible) {
+                    showViewWithAnimation(toolbarContainer)
+                } else {
+                    hideViewWithAnimation(toolbarContainer, View.INVISIBLE)
+                }
+            }
+
             if (visible == immersiveBarsVisible) return@setOnApplyWindowInsetsListener insets
 
             immersiveBarsVisible = visible
@@ -764,7 +751,9 @@ open class Reviewer :
                 if (visible) showViewWithAnimation(view) else hideViewWithAnimation(view)
             }
 
-            toggleWithAnimation(R.id.toolbar_container)
+            if (!toolbarKeepsSpace) {
+                toggleWithAnimation(R.id.toolbar_container)
+            }
             if (fullscreenMode == FullScreenMode.FULLSCREEN_ALL_GONE) {
                 toggleWithAnimation(R.id.top_bar)
                 toggleWithAnimation(R.id.answer_options_layout)
@@ -2022,7 +2011,10 @@ open class Reviewer :
             .setListener(null)
     }
 
-    private fun hideViewWithAnimation(view: View) {
+    private fun hideViewWithAnimation(
+        view: View,
+        endVisibility: Int = View.GONE,
+    ) {
         view
             .animate()
             .alpha(0f)
@@ -2030,7 +2022,7 @@ open class Reviewer :
             .setListener(
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        view.visibility = View.GONE
+                        view.visibility = endVisibility
                     }
                 },
             )
