@@ -59,6 +59,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.displayCutout
 import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.navigationBars
+import androidx.core.view.WindowInsetsCompat.Type.statusBars
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isGone
@@ -305,6 +306,14 @@ open class Reviewer :
             else -> launchCatchingTask { answerTimer.resume() }
         }
         super.onResume()
+        // The layout is chosen once, in onCreate. If the full screen mode was changed since
+        // (e.g. in the settings), the layout no longer matches the mode: rebuild the screen,
+        // instead of showing the old layout with the new mode's bars
+        if (FullScreenMode.fromPreference(sharedPrefs()) != fullscreenMode) {
+            Timber.i("Full screen mode changed while the reviewer was open: recreating")
+            ActivityCompat.recreate(this)
+            return
+        }
         if (typeAnswer?.autoFocusEditText() == true) {
             answerField?.focusWithKeyboard()
         }
@@ -526,43 +535,13 @@ open class Reviewer :
             }
             insets
         }
-        // Measure the real height of the toolbar block (everything above the counts bar, without the
-        // status bar padding) while the normal layout is shown, and keep it (in dp) for the fullscreen
-        // mode, which has no toolbar. This way the real value is used instead of a guess.
-        if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) {
-            val toolbarContainer = findViewById<View>(R.id.toolbar_container)
-            toolbarContainer.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-                val blockPx = (bottom - top) - v.paddingTop
-                if (blockPx > 0) {
-                    val blockDp = blockPx / resources.displayMetrics.density
-                    if (sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f) != blockDp) {
-                        sharedPrefs().edit().putFloat("reviewerToolbarBlockDp", blockDp).apply()
-                    }
-                }
-            }
-        }
         findViewById<View>(R.id.top_bar).also { topBar ->
             // in BUTTONS_ONLY, the counts bar sits at the top of the window
             val baseTopPadding = topBar.paddingTop
             // top padding is added to stop the counts appearing inside rounded corners
             // TODO: left padding could be used; but this screen is deprecated
-            // BUTTONS_ONLY has no toolbar, so without this the counts bar (and the card below it)
-            // jump up by the toolbar's height. Add that height back so the card stays exactly where
-            // it is in the normal mode. If it is a few pixels off on a device, tune it here.
-            val measuredDp = sharedPrefs().getFloat("reviewerToolbarBlockDp", 0f)
-            val toolbarHeight =
-                if (measuredDp > 0f) {
-                    // measured in the normal mode
-                    (measuredDp * resources.displayMetrics.density + 0.5f).toInt()
-                } else {
-                    // not measured yet (the normal mode was never shown): standard action bar height
-                    val typedArray = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.actionBarSize))
-                    val actionBarSize = typedArray.getDimensionPixelSize(0, 0)
-                    typedArray.recycle()
-                    actionBarSize
-                }
             val topBarTop: (WindowInsetsCompat) -> Int = {
-                baseTopPadding + it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top + toolbarHeight
+                baseTopPadding + it.getInsetsIgnoringVisibility(systemBars() or displayCutout()).top
             }
             clearInsets(
                 topBar,
@@ -746,31 +725,81 @@ open class Reviewer :
     ) : TouchDelegate(bounds, button)
 
     /**
-     * Immersive review: fades the overlaid controls in and out with the system bars
+     * Immersive review: fades the overlaid controls (app bar, counters, answer buttons)
+     * in and out with the system bars.
+     *
+     * [immersiveBarsVisible] is the one state that says whether those controls are shown.
+     * Every change goes through [applyControlsVisibility], and [resyncControlsWithSystemBars]
+     * repairs the state if the window's real bar visibility and the controls ever disagree
+     * (e.g. after the activity is recreated when the mode is switched on).
      */
     private fun syncControlsWithSystemBars() {
         if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) return
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root_layout)) { _, insets ->
-            val visible = insets.isVisible(navigationBars())
-            if (visible == immersiveBarsVisible) return@setOnApplyWindowInsetsListener insets
-
-            immersiveBarsVisible = visible
-            Timber.d("System bar visibility change. Visible: %b", visible)
-
-            fun toggleWithAnimation(
-                @IdRes id: Int,
-            ) {
-                val view = findViewById<View>(id)
-                if (visible) showViewWithAnimation(view) else hideViewWithAnimation(view)
-            }
-
-            toggleWithAnimation(R.id.toolbar_container)
-            if (fullscreenMode == FullScreenMode.FULLSCREEN_ALL_GONE) {
-                toggleWithAnimation(R.id.top_bar)
-                toggleWithAnimation(R.id.answer_options_layout)
+            val shown = systemBarsOnScreen(insets)
+            if (shown != immersiveBarsVisible) {
+                Timber.d("System bar visibility change. Visible: %b", shown)
+                applyControlsVisibility(shown, animate = true)
             }
             insets
         }
+    }
+
+    /** Whether any system bar is on screen, according to the window's own insets */
+    private fun systemBarsOnScreen(insets: WindowInsetsCompat): Boolean =
+        insets.isVisible(statusBars()) || insets.isVisible(navigationBars())
+
+    /** The views which are only shown while the system bars are shown */
+    private fun immersiveControls(): List<View> =
+        buildList {
+            add(findViewById(R.id.toolbar_container))
+            if (fullscreenMode == FullScreenMode.FULLSCREEN_ALL_GONE) {
+                add(findViewById(R.id.top_bar))
+                add(findViewById(R.id.answer_options_layout))
+            }
+        }
+
+    private fun applyControlsVisibility(
+        visible: Boolean,
+        animate: Boolean,
+    ) {
+        immersiveBarsVisible = visible
+        immersiveControls().forEach { view ->
+            // stop a running fade first, so its end action cannot override the new state
+            view.animate().cancel()
+            when {
+                animate && visible -> showViewWithAnimation(view)
+                animate -> hideViewWithAnimation(view)
+                else -> {
+                    view.alpha = if (visible) 1f else 0f
+                    view.visibility = if (visible) View.VISIBLE else View.GONE
+                }
+            }
+        }
+    }
+
+    /**
+     * Makes the controls match the bars that are really on screen, without an animation.
+     * Fixes the controls being left over the card while the bars are hidden.
+     */
+    private fun resyncControlsWithSystemBars() {
+        if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) return
+        val insets = ViewCompat.getRootWindowInsets(window.decorView) ?: return
+        val shown = systemBarsOnScreen(insets)
+        val leftOver = immersiveControls().any { it.visibility == View.VISIBLE && it.alpha >= 1f }
+        if (shown != immersiveBarsVisible || (!shown && leftOver)) {
+            Timber.d("Resync controls with system bars. Visible: %b", shown)
+            applyControlsVisibility(shown, animate = false)
+        }
+    }
+
+    private val resyncControlsRunnable = Runnable { resyncControlsWithSystemBars() }
+
+    /** Checks the controls once the bars' fade has finished */
+    private fun scheduleControlsResync() {
+        val decor = window.decorView
+        decor.removeCallbacks(resyncControlsRunnable)
+        decor.postDelayed(resyncControlsRunnable, RESYNC_CONTROLS_DELAY.toLong())
     }
 
     override fun onCollectionLoaded(col: Collection) {
@@ -1465,50 +1494,6 @@ open class Reviewer :
 
     private fun isFlagItem(menuItem: MenuItem): Boolean = flagItemIds.contains(menuItem.itemId)
 
-    // Volume key combo (down, up, up, down) toggles the fullscreen mode "Hide the system bars".
-    // The keys are only observed and still passed on, so the volume itself changes as usual
-    // (down + up + up + down cancels out).
-    private val hideBarsKeyCombo =
-        listOf(
-            KeyEvent.KEYCODE_VOLUME_DOWN,
-            KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_DOWN,
-        )
-    private var hideBarsComboProgress = 0
-    private var hideBarsComboLastTime = 0L
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
-        if (isVolumeKey && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            // the whole combo must be pressed within 3 seconds, otherwise it starts over
-            if (event.eventTime - hideBarsComboLastTime > 3000) hideBarsComboProgress = 0
-            hideBarsComboLastTime = event.eventTime
-            if (event.keyCode == hideBarsKeyCombo[hideBarsComboProgress]) {
-                hideBarsComboProgress++
-                if (hideBarsComboProgress == hideBarsKeyCombo.size) {
-                    hideBarsComboProgress = 0
-                    toggleHideSystemBars()
-                }
-            } else {
-                // wrong key: start over, but this key may be the first key of the combo
-                hideBarsComboProgress = if (event.keyCode == hideBarsKeyCombo[0]) 1 else 0
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    /** Any fullscreen mode -> off; off -> "Hide the system bars". The screen is recreated by [setFullscreenMode]. */
-    private fun toggleHideSystemBars() {
-        setFullscreenMode(
-            if (fullscreenMode == FullScreenMode.BUTTONS_AND_MENU) {
-                FullScreenMode.BUTTONS_ONLY
-            } else {
-                FullScreenMode.BUTTONS_AND_MENU
-            },
-        )
-    }
-
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
@@ -2010,6 +1995,7 @@ open class Reviewer :
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             hide(systemBars())
         }
+        scheduleControlsResync()
     }
 
     private fun showViewWithAnimation(view: View) {
@@ -2030,7 +2016,8 @@ open class Reviewer :
             .setListener(
                 object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
-                        view.visibility = View.GONE
+                        // a fade that was overtaken by a show must not hide the view
+                        if (!immersiveBarsVisible) view.visibility = View.GONE
                     }
                 },
             )
@@ -2184,6 +2171,7 @@ open class Reviewer :
         // Restore full screen once we regain focus
         if (hasFocus) {
             delayedHide(INITIAL_HIDE_DELAY)
+            scheduleControlsResync()
         } else {
             fullScreenHandler.removeMessages(0)
         }
@@ -2247,6 +2235,9 @@ open class Reviewer :
 
         private const val REQUEST_AUDIO_PERMISSION = 0
         private const val ANIMATION_DURATION = 200
+
+        /** Wait for the system bars' own fade (and ours) to end before checking the controls */
+        private const val RESYNC_CONTROLS_DELAY = 600
 
         // the default scrims of androidx.activity.EdgeToEdge, which it keeps private.
         // These are lazy for unit tests
