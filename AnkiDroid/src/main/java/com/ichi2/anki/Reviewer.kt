@@ -1467,9 +1467,15 @@ open class Reviewer :
     private var hideBarsComboProgress = 0
     private var hideBarsComboLastTime = 0L
 
+    // Volume down pressed 3 times in a row (each within 1 second of the previous one) = undo,
+    // in every mode (mainly useful in the immersive modes, where the toolbar's undo button is hidden).
+    private var undoComboCount = 0
+    private var undoComboLastTime = 0L
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (isVolumeKey && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            trackUndoCombo(event)
             // the whole combo must be pressed within 3 seconds, otherwise it starts over
             if (event.eventTime - hideBarsComboLastTime > 3000) hideBarsComboProgress = 0
             hideBarsComboLastTime = event.eventTime
@@ -1485,6 +1491,27 @@ open class Reviewer :
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Counts consecutive volume down presses; the third one triggers an undo. */
+    private fun trackUndoCombo(event: KeyEvent) {
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            undoComboCount = 0
+            return
+        }
+        if (event.eventTime - undoComboLastTime > 1000) undoComboCount = 0
+        undoComboLastTime = event.eventTime
+        undoComboCount++
+        if (undoComboCount == 3) {
+            undoComboCount = 0
+            Timber.i("Reviewer:: Undo via volume down x3")
+            // same as the undo button: a whiteboard stroke first, otherwise the last action
+            if (showWhiteboard && whiteboard != null && !whiteboard!!.undoEmpty()) {
+                whiteboard!!.undo()
+            } else {
+                undo()
+            }
+        }
     }
 
     /** Any fullscreen mode -> off; off -> "Hide the system bars". The screen is recreated by [setFullscreenMode]. */
