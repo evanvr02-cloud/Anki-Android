@@ -1472,6 +1472,18 @@ open class Reviewer :
     private var undoComboCount = 0
     private var undoComboLastTime = 0L
 
+    // 5 quick taps on the card area = edit the current card (see [trackEditTaps])
+    private var tapCount = 0
+    private var tapChainX = 0f
+    private var tapChainY = 0f
+    private var tapLastUpTime = 0L
+    private var tapIsValid = false
+    private var tapDownTime = 0L
+    private var tapDownX = 0f
+    private var tapDownY = 0f
+    private var lastOutsideTouchTime = 0L
+    private var tapCooldownUntil = 0L
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val isVolumeKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
         if (isVolumeKey && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -1512,6 +1524,106 @@ open class Reviewer :
                 undo()
             }
         }
+    }
+
+    /** Touches are only observed (never consumed); the editor is opened after the normal handling of the touch. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val openEditor = trackEditTaps(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        if (openEditor) {
+            Timber.i("Reviewer:: Edit card via 5 quick taps")
+            editCard()
+        }
+        return handled
+    }
+
+    /**
+     * 5 quick taps on the card area open the editor. To avoid editing by accident, all of these must hold:
+     * - the taps are inside [isInEditTapArea]: the upper part of the screen, never the answer buttons
+     * - each tap is short, does not move, and comes within 350 ms of the previous one
+     * - the 5 taps are close to each other (about 48 dp)
+     * - the first tap does not come within 0.8 s of a touch outside the area (e.g. the answer buttons)
+     * - the whiteboard is not being used, and there is a pause of 1.5 s after the editor was opened
+     * Returns true when the 5th tap has just been completed.
+     */
+    private fun trackEditTaps(ev: MotionEvent): Boolean {
+        val now = ev.eventTime
+        val density = resources.displayMetrics.density
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tapIsValid = false
+                if (!isInEditTapArea(ev.rawX, ev.rawY)) {
+                    tapCount = 0
+                    lastOutsideTouchTime = now
+                    return false
+                }
+                if (now < tapCooldownUntil || (prefWhiteboard && showWhiteboard && whiteboard != null)) {
+                    tapCount = 0
+                    return false
+                }
+                if (tapCount > 0) {
+                    val tooFar =
+                        kotlin.math.abs(ev.rawX - tapChainX) > 48 * density ||
+                            kotlin.math.abs(ev.rawY - tapChainY) > 48 * density
+                    if (now - tapLastUpTime > 350 || tooFar) tapCount = 0
+                }
+                if (tapCount == 0 && now - lastOutsideTouchTime < 800) return false
+                tapIsValid = true
+                tapDownTime = now
+                tapDownX = ev.rawX
+                tapDownY = ev.rawY
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (tapIsValid) {
+                    val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                    if (kotlin.math.abs(ev.rawX - tapDownX) > slop || kotlin.math.abs(ev.rawY - tapDownY) > slop) {
+                        tapIsValid = false
+                        tapCount = 0
+                    }
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                tapIsValid = false
+                tapCount = 0
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!tapIsValid) return false
+                tapIsValid = false
+                if (now - tapDownTime > 250) {
+                    tapCount = 0
+                    return false
+                }
+                if (tapCount == 0) {
+                    tapChainX = ev.rawX
+                    tapChainY = ev.rawY
+                }
+                tapCount++
+                tapLastUpTime = now
+                if (tapCount >= 5) {
+                    tapCount = 0
+                    tapCooldownUntil = now + 1500
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * The area of the card where the 5 taps count, as a share of the screen: from 24% of the width to the right
+     * edge, and from 10% to 43% of the height. That is the upper part of the card, above the answer buttons.
+     */
+    private fun isInEditTapArea(
+        x: Float,
+        y: Float,
+    ): Boolean {
+        val decor = window.decorView
+        if (decor.width <= 0 || decor.height <= 0) return false
+        val location = IntArray(2)
+        decor.getLocationOnScreen(location)
+        val relX = (x - location[0]) / decor.width
+        val relY = (y - location[1]) / decor.height
+        return relX >= 0.24f && relX <= 1f && relY >= 0.10f && relY <= 0.43f
     }
 
     /** Any fullscreen mode -> off; off -> "Hide the system bars". The screen is recreated by [setFullscreenMode]. */
