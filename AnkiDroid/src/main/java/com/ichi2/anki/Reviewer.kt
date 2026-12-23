@@ -1472,7 +1472,7 @@ open class Reviewer :
     private var undoComboCount = 0
     private var undoComboLastTime = 0L
 
-    // 5 quick taps on the card area = edit the current card (see [trackEditTaps])
+    // 3 quick taps on the card area = open the three-dots menu (see [trackMenuTaps])
     private var tapCount = 0
     private var tapChainX = 0f
     private var tapChainY = 0f
@@ -1526,33 +1526,33 @@ open class Reviewer :
         }
     }
 
-    /** Touches are only observed (never consumed); the editor is opened after the normal handling of the touch. */
+    /** Touches are only observed (never consumed); the menu is opened after the normal handling of the touch. */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val openEditor = trackEditTaps(ev)
+        val openMenu = trackMenuTaps(ev)
         val handled = super.dispatchTouchEvent(ev)
-        if (openEditor) {
-            Timber.i("Reviewer:: Edit card via 5 quick taps")
-            editCard()
+        if (openMenu) {
+            Timber.i("Reviewer:: Open overflow menu via 3 quick taps")
+            openOverflowMenu()
         }
         return handled
     }
 
     /**
-     * 5 quick taps on the card area open the editor. To avoid editing by accident, all of these must hold:
-     * - the taps are inside [isInEditTapArea]: the upper part of the screen, never the answer buttons
+     * 3 quick taps on the card area open the menu. To avoid opening it by accident, all of these must hold:
+     * - the taps are inside [isInMenuTapArea]: the upper part of the screen, never the answer buttons
      * - each tap is short, does not move, and comes within 350 ms of the previous one
-     * - the 5 taps are close to each other (about 48 dp)
+     * - the 3 taps are close to each other (about 48 dp)
      * - the first tap does not come within 0.8 s of a touch outside the area (e.g. the answer buttons)
-     * - the whiteboard is not being used, and there is a pause of 1.5 s after the editor was opened
-     * Returns true when the 5th tap has just been completed.
+     * - the whiteboard is not being used, and there is a pause of 1.5 s after the menu was opened
+     * Returns true when the 3rd tap has just been completed.
      */
-    private fun trackEditTaps(ev: MotionEvent): Boolean {
+    private fun trackMenuTaps(ev: MotionEvent): Boolean {
         val now = ev.eventTime
         val density = resources.displayMetrics.density
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 tapIsValid = false
-                if (!isInEditTapArea(ev.rawX, ev.rawY)) {
+                if (!isInMenuTapArea(ev.rawX, ev.rawY)) {
                     tapCount = 0
                     lastOutsideTouchTime = now
                     return false
@@ -1599,7 +1599,7 @@ open class Reviewer :
                 }
                 tapCount++
                 tapLastUpTime = now
-                if (tapCount >= 5) {
+                if (tapCount >= 3) {
                     tapCount = 0
                     tapCooldownUntil = now + 1500
                     return true
@@ -1610,10 +1610,10 @@ open class Reviewer :
     }
 
     /**
-     * The area of the card where the 5 taps count, as a share of the screen: from 24% of the width to the right
+     * The area of the card where the 3 taps count, as a share of the screen: from 24% of the width to the right
      * edge, and from 10% to 43% of the height. That is the upper part of the card, above the answer buttons.
      */
-    private fun isInEditTapArea(
+    private fun isInMenuTapArea(
         x: Float,
         y: Float,
     ): Boolean {
@@ -1624,6 +1624,14 @@ open class Reviewer :
         val relX = (x - location[0]) / decor.width
         val relY = (y - location[1]) / decor.height
         return relX >= 0.24f && relX <= 1f && relY >= 0.10f && relY <= 0.43f
+    }
+
+    /** Opens the three-dots menu of the toolbar, also when the toolbar is hidden in an immersive mode. */
+    private fun openOverflowMenu() {
+        // a GONE toolbar has no position to attach the menu to; INVISIBLE is laid out but stays hidden
+        val container = findViewById<View>(R.id.toolbar_container)
+        if (container.visibility == View.GONE) container.visibility = View.INVISIBLE
+        toolbar.post { toolbar.showOverflowMenu() }
     }
 
     /** Any fullscreen mode -> off; off -> "Hide the system bars". The screen is recreated by [setFullscreenMode]. */
